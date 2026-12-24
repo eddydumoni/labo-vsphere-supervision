@@ -1,0 +1,3 @@
+apiVersion: 1
+providers:
+  - { name: labo, folder: Labo vSphere, type: file, options: { path: /var/lib/grafana/dashboards } }
