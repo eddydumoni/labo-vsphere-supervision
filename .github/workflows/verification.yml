@@ -1,0 +1,40 @@
+name: Vérification
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  configuration:
+    runs-on: ubuntu-latest
+    env:
+      PROMETHEUS: prom/prometheus:v3.17.0
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Docker Compose
+        run: |
+          cp supervision/.env.example supervision/.env
+          docker compose -f supervision/docker-compose.yml config -q
+
+      - name: Configuration Prometheus
+        run: docker run --rm -v "$PWD/supervision/prometheus:/etc/prometheus:ro" --entrypoint promtool "$PROMETHEUS" check config /etc/prometheus/prometheus.yml
+
+      - name: Tests des alertes
+        run: docker run --rm -v "$PWD:/depot:ro" -w /depot --entrypoint promtool "$PROMETHEUS" test rules tests/alertes_test.yml
+
+      - name: Tableaux de bord Grafana
+        run: for f in supervision/grafana/dashboards/*.json; do jq empty "$f"; done
+
+      - name: Scripts
+        run: shellcheck scripts/*.sh
+
+      - name: Images de la documentation
+        run: |
+          cd docs
+          grep -oh 'captures/[^)]*\.jpg' ./*.md | sort -u | while read -r image; do
+            test -f "$image" || { echo "Image absente : $image"; exit 1; }
+          done
