@@ -1,0 +1,15 @@
+groups:
+  - name: labo
+    rules:
+      - alert: MachineInjoignable
+        expr: net_response_result_code{job="vsphere"} != 0
+        for: 2m
+        annotations: { summary: "{{ $labels.nom }} ne repond plus" }
+      - alert: CollecteArretee
+        expr: up == 0
+        for: 2m
+        annotations: { summary: "La collecte {{ $labels.job }} est arretee" }
+      - alert: MemoireESXiHaute
+        expr: vsphere_host_mem_usage_average > 90
+        for: 10m
+        annotations: { summary: "Memoire de {{ $labels.esxhostname }} a plus de 90 %" }
