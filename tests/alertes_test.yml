@@ -1,0 +1,48 @@
+# Tests des règles d'alerte : promtool test rules tests/alertes_test.yml
+rule_files:
+  - ../supervision/prometheus/alertes.yml
+evaluation_interval: 30s
+tests:
+  - name: une machine injoignable déclenche une alerte après 2 minutes
+    interval: 30s
+    input_series:
+      - series: 'net_response_result_code{job="vsphere", nom="ESXi1"}'
+        values: '0x4 2x10'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: MachineInjoignable
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: MachineInjoignable
+        exp_alerts:
+          - exp_labels: { job: vsphere, nom: ESXi1 }
+            exp_annotations: { summary: "ESXi1 ne repond plus" }
+
+  - name: une source de mesures arrêtée déclenche une alerte
+    interval: 30s
+    input_series:
+      - series: 'up{job="vsphere", instance="telegraf:9273"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: CollecteArretee
+        exp_alerts:
+          - exp_labels: { job: vsphere, instance: "telegraf:9273" }
+            exp_annotations: { summary: "La collecte vsphere est arretee" }
+
+  - name: la mémoire doit dépasser 90 % pendant 10 minutes
+    interval: 30s
+    input_series:
+      - series: 'vsphere_host_mem_usage_average{esxhostname="ESXi1"}'
+        values: '95x40'
+      - series: 'vsphere_host_mem_usage_average{esxhostname="ESXi2"}'
+        values: '86x40'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: MemoireESXiHaute
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: MemoireESXiHaute
+        exp_alerts:
+          - exp_labels: { esxhostname: ESXi1 }
+            exp_annotations: { summary: "Memoire de ESXi1 a plus de 90 %" }
