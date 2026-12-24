@@ -1,0 +1,83 @@
+name: supervision
+x-commun: &commun
+  restart: unless-stopped
+  extra_hosts:
+    - "vcenter.ed.loc:192.168.1.120"
+    - "esxi1.ed.loc:192.168.1.121"
+    - "esxi2.ed.loc:192.168.1.122"
+  logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+services:
+  prometheus:
+    <<: *commun
+    image: prom/prometheus:v3.17.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml","--storage.tsdb.retention.time=30d","--storage.tsdb.retention.size=5GB"]
+    volumes: ["./prometheus:/etc/prometheus:ro","prometheus:/prometheus"]
+    ports: ["9090:9090"]
+  node-exporter:
+    <<: *commun
+    image: prom/node-exporter:v1.13.1
+    command: ["--path.rootfs=/host","--web.listen-address=172.17.0.1:9100"]
+    network_mode: host
+    pid: host
+    volumes: ["/:/host:ro,rslave"]
+  telegraf:
+    <<: *commun
+    image: telegraf:1.41.0
+    volumes:
+      - ./telegraf/telegraf.conf:/etc/telegraf/telegraf.conf:ro
+      - ./vcenter-ca.pem:/etc/telegraf/vcenter-ca.pem:ro
+      - ./secrets/vcenter_mdp:/run/secrets/vcenter_mdp:ro
+  telegraf-etat:
+    <<: *commun
+    image: telegraf:1.41.0
+    volumes: ["./telegraf/etat.conf:/etc/telegraf/telegraf.conf:ro"]
+  grafana:
+    <<: *commun
+    image: grafana/grafana:13.4.1
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_mdp
+      GF_USERS_DEFAULT_LANGUAGE: fr-FR
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ./secrets/grafana_mdp:/run/secrets/grafana_mdp:ro
+      - grafana:/var/lib/grafana
+    ports: ["3000:3000"]
+  mongodb:
+    <<: *commun
+    image: mongo:7.0.50
+    command: ["--wiredTigerCacheSizeGB","0.25"]
+    volumes: ["mongodb:/data/db"]
+  opensearch:
+    <<: *commun
+    image: opensearchproject/opensearch:2.19.9
+    environment:
+      discovery.type: single-node
+      OPENSEARCH_JAVA_OPTS: "-Xms1g -Xmx1g"
+      bootstrap.memory_lock: "true"
+      action.auto_create_index: "false"
+      DISABLE_SECURITY_PLUGIN: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI: "true"
+    ulimits: { memlock: { soft: -1, hard: -1 }, nofile: { soft: 65536, hard: 65536 } }
+    volumes: ["opensearch:/usr/share/opensearch/data"]
+  graylog:
+    <<: *commun
+    image: graylog/graylog:7.2.3
+    depends_on: [mongodb, opensearch]
+    environment:
+      GRAYLOG_NODE_ID_FILE: /usr/share/graylog/data/data/node-id
+      GRAYLOG_PASSWORD_SECRET: "${GRAYLOG_PASSWORD_SECRET:-}"
+      GRAYLOG_ROOT_PASSWORD_SHA2: "${GRAYLOG_ROOT_PASSWORD_SHA2:-}"
+      GRAYLOG_ROOT_TIMEZONE: Europe/Paris
+      GRAYLOG_HTTP_BIND_ADDRESS: 0.0.0.0:9000
+      GRAYLOG_HTTP_EXTERNAL_URI: http://192.168.1.103:9000/
+      GRAYLOG_MONGODB_URI: mongodb://mongodb:27017/graylog
+      GRAYLOG_ELASTICSEARCH_HOSTS: http://opensearch:9200
+      GRAYLOG_MESSAGE_JOURNAL_MAX_SIZE: 1gb
+      GRAYLOG_SERVER_JAVA_OPTS: "-Xms768m -Xmx768m"
+    volumes: ["graylog:/usr/share/graylog/data"]
+    ports: ["9000:9000","1514:1514/tcp","1514:1514/udp"]
+volumes: { prometheus: {}, grafana: {}, mongodb: {}, opensearch: {}, graylog: {} }
